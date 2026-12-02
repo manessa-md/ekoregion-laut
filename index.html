@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas Data Ekoregion Laut Indonesia</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<style>
+  :root{--ink:#14213d;--muted:#5c677d;--line:#e3e7ee;--bg:#fff;--accent:#0b6e99}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
+  #map{position:absolute;inset:0}
+  #panel{position:absolute;top:12px;left:12px;width:320px;max-height:calc(100% - 24px);overflow:auto;background:var(--bg);
+    border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.15);z-index:2}
+  #panel header{padding:14px 16px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:1}
+  #panel h1{font-size:16px;margin:0 0 2px}
+  #panel .sub{font-size:12px;color:var(--muted)}
+  .group{padding:8px 16px 4px;border-bottom:1px solid var(--line)}
+  .group h2{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:6px 0}
+  .layer{margin:4px 0 8px}
+  .layer label{display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer}
+  .layer input{accent-color:var(--accent)}
+  .layer .meta{font-size:11.5px;color:var(--muted);margin:2px 0 0 24px}
+  .layer .status{font-size:11px;color:var(--accent);margin-left:auto}
+  .legend{margin:6px 0 0 24px;display:none}
+  .layer.on .legend{display:block}
+  .lg{display:flex;align-items:center;gap:6px;font-size:11.5px;margin:2px 0}
+  .sw{width:14px;height:10px;border-radius:2px;flex:none}
+  .sw.line{height:3px}
+  .sw.pt{width:10px;height:10px;border-radius:50%}
+  #toggle{display:none}
+  footer{padding:10px 16px 14px;font-size:11px;color:var(--muted);line-height:1.45}
+  .maplibregl-popup-content{font-size:12.5px;max-width:320px;max-height:300px;overflow:auto}
+  .maplibregl-popup-content h3{font-size:13px;margin:0 0 6px}
+  .maplibregl-popup-content table{border-collapse:collapse}
+  .maplibregl-popup-content td{padding:2px 6px 2px 0;vertical-align:top}
+  .maplibregl-popup-content td:first-child{color:var(--muted);white-space:nowrap}
+  #basemap{display:flex;gap:6px;margin-top:8px}
+  #basemap button{font-size:11.5px;border:1px solid var(--line);background:#f6f8fb;border-radius:6px;padding:3px 8px;cursor:pointer}
+  #basemap button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+  @media (max-width:640px){
+    #panel{width:calc(100% - 24px);max-height:55%}
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<aside id="panel">
+  <header>
+    <h1>Atlas Data Ekoregion Laut Indonesia</h1>
+    <div class="sub">Analisis Fungsi dan Kondisi Unit Ekoregion Laut · Inventaris data vektor (shapefile)</div>
+    <div id="basemap">
+      <button data-b="light" class="active">Terang</button>
+      <button data-b="ocean">Ocean</button>
+      <button data-b="sat">Citra</button>
+    </div>
+  </header>
+  <div id="layers"></div>
+  <footer>
+    Klik objek di peta untuk melihat atributnya. Lapisan besar (lamun, terumbu karang) dimuat saat dinyalakan.
+    Geometri telah disederhanakan untuk tampilan web; poligon lamun & terumbu karang digabung per lokasi/sumber/tahun.
+    Gunakan data asli untuk analisis.
+  </footer>
+</aside>
+
+<script>
+const BASEMAPS = {
+  light: {tiles:["https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png","https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png"], attr:"© OpenStreetMap, © CARTO"},
+  ocean: {tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}"], attr:"Esri, GEBCO, NOAA, Garmin"},
+  sat:   {tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], attr:"Esri, Maxar, Earthstar Geographics"}
+};
+
+// ---------- Category helpers ----------
+const KKP_GROUPS = [
+  ["Inti / Perlindungan", "#c0392b", s => /inti|perlindungan|suci|situs/i.test(s)],
+  ["Rehabilitasi",        "#e67e22", s => /rehabilitasi/i.test(s)],
+  ["Perikanan / Budidaya","#2e86c1", s => /perikanan|budidaya|penangkapan|rumput laut/i.test(s)],
+  ["Pariwisata",          "#8e44ad", s => /wisata|surfing|camping/i.test(s)],
+  ["Pemanfaatan Lainnya / lain-lain","#a6acaf", s => /lainnya|^-$|pemukiman|pelabuhan|hutan|pertanian|area penggunaan/i.test(s)],
+  ["Pemanfaatan / Tradisional","#27ae60", s => true]
+];
+const BATAS_GROUPS = [
+  ["Alur Laut Kepulauan Indonesia","#7d3c98", s => /alur laut/i.test(s)],
+  ["Garis Pangkal","#1b2631", s => /garis pangkal/i.test(s)],
+  ["Laut Teritorial","#c0392b", s => /teritorial/i.test(s)],
+  ["Zona Tambahan","#e67e22", s => /zona tambahan/i.test(s)],
+  ["Pengelolaan Perikanan","#16a085", s => /perikanan/i.test(s)],
+  ["ZEE","#2471a3", s => /zee/i.test(s)],
+  ["Landas Kontinen","#b7950b", s => true]
+];
+const classify = (groups, s) => { for (const [name,,fn] of groups) if (fn(s||"")) return name; };
+const matchExpr = (groups, prop, fallback="#888") => {
+  const e = ["match", ["get", prop]];
+  groups.forEach(([n,c]) => e.push(n, c));
+  e.push(fallback); return e;
+};
+const DEPTHS = [[0,"#e3f2fd"],[200,"#bbdefb"],[1000,"#90caf9"],[2000,"#64b5f6"],[3000,"#42a5f5"],[4000,"#1e88e5"],[5000,"#1565c0"],[6000,"#0d47a1"],[7000,"#0a3570"],[8000,"#072650"],[9000,"#041836"]];
+
+// ---------- Layer catalogue ----------
+const CATALOG = [
+ {group:"01 · Batas Wilayah", items:[
+  {id:"iho", name:"Nama Laut IHO (Marine Regions)", meta:"Poligon · batas & nama perairan IHO (dipotong ke kawasan Indonesia)", file:"data/iho.topojson", on:true,
+   layers:[{type:"fill", paint:{"fill-color":"#000","fill-opacity":0.001}},{type:"line", paint:{"line-color":"#34495e","line-width":1.1,"line-dasharray":[4,3]}},
+     {type:"symbol", layout:{"text-field":["get","name"],"text-font":["Open Sans Semibold"],"text-size":11,"symbol-placement":"point"}, paint:{"text-color":"#34495e","text-halo-color":"#fff","text-halo-width":1.2}}],
+   legend:[{label:"Batas perairan IHO",color:"#566573",kind:"line"}], title:p=>p.name},
+  {id:"batas", name:"Batas Laut NKRI", meta:"Garis · 103 fitur · Pushidrosal/BIG", file:"data/batas_laut.json", on:true,
+   prep:f=>f.properties.grp=classify(BATAS_GROUPS,f.properties.kategori),
+   layers:[{type:"line", filter:["!=",["get","grp"],"Alur Laut Kepulauan Indonesia"], paint:{"line-color":matchExpr(BATAS_GROUPS,"grp"),"line-width":1.8}},
+           {type:"line", filter:["==",["get","grp"],"Alur Laut Kepulauan Indonesia"], paint:{"line-color":"#7d3c98","line-width":1.6,"line-dasharray":[3,2]}}],
+   legend:BATAS_GROUPS.map(([n,c])=>({label:n,color:c,kind:"line"})), title:p=>p.kategori}
+ ]},
+ {group:"04 · Geomorfologi & Batimetri", items:[
+  {id:"bati", name:"Batimetri Indonesia (BIG)", meta:"Poligon kontur kedalaman · 12 kelas", file:"data/batimetri.json", on:true, below:true,
+   layers:[{type:"fill", paint:{"fill-color":["interpolate",["linear"],["get","depth"],...DEPTHS.flat()],"fill-opacity":0.55}}],
+   legend:DEPTHS.filter((d,i)=>i%2==0).map(([d,c])=>({label:`≥ ${d.toLocaleString("id")} m`,color:c})), title:p=>`Kedalaman ≥ ${p.depth} m`}
+ ]},
+ {group:"06 · Ekosistem Pesisir", items:[
+  {id:"lamun", name:"Padang Lamun (KKP kolaborasi 2018)", meta:"90.431 poligon → digabung per lokasi/sumber", file:"data/lamun.topojson",
+   layers:[{type:"fill", paint:{"fill-color":"#2ecc71","fill-opacity":0.8}},{type:"line",paint:{"line-color":"#1e8449","line-width":0.6}}],
+   legend:[{label:"Lamun",color:"#2ecc71"}], title:p=>`Lamun · ${p.Lokasi||"-"}`},
+  {id:"kba", name:"Terumbu Karang KBA 250K (KLH)", meta:"59.001 poligon → digabung per kelas terumbu", file:"data/kba_terumbu.topojson",
+   layers:[{type:"fill", paint:{"fill-color":["match",["get","kelas"],"Terumbu Samudera/ Oceanic Reef","#e74c3c","Terumbu Paparan Pelataran/ Platform Reef","#f39c12","Terumbu Dinding/ Wall Reef","#9b59b6","#95a5a6"],"fill-opacity":0.8}}],
+   legend:[{label:"Terumbu samudera (oceanic)",color:"#e74c3c"},{label:"Terumbu paparan/pelataran (platform)",color:"#f39c12"},{label:"Terumbu dinding (wall)",color:"#9b59b6"},{label:"Kelas tidak diketahui",color:"#95a5a6"}],
+   title:p=>p.kelas},
+  {id:"tk1", name:"Terumbu Karang 1 (KKP)", meta:"70.346 poligon · Sentinel-2", file:"data/terumbu_karang_1.topojson",
+   layers:[{type:"fill", paint:{"fill-color":"#ff7f50","fill-opacity":0.8}},{type:"line",paint:{"line-color":"#c0392b","line-width":0.6}}],
+   legend:[{label:"Terumbu karang",color:"#ff7f50"}], title:p=>`Terumbu karang · ${p.Lokasi||"-"}`},
+  {id:"tk2", name:"Terumbu Karang 2 (KKP/BIG)", meta:"18.157 poligon · Landsat", file:"data/terumbu_karang_2.topojson",
+   layers:[{type:"fill", paint:{"fill-color":"#f1948a","fill-opacity":0.8}},{type:"line",paint:{"line-color":"#922b21","line-width":0.6}}],
+   legend:[{label:"Terumbu karang",color:"#f1948a"}], title:p=>`Terumbu karang · ${p.Institusi||""} ${p.Tahun||""}`}
+ ]},
+ {group:"07 · Tekanan & Kualitas Lingkungan", items:[
+  {id:"ikal", name:"Indeks Kualitas Air Laut (KLH)", meta:"Titik · 375 stasiun", file:"data/ikal.json", on:true,
+   layers:[{type:"circle", paint:{"circle-radius":["interpolate",["linear"],["zoom"],4,3.5,9,7],
+     "circle-color":["match",["get","peringkat"],"GOOD","#27ae60","MEDIUM","#f4d03f","BAD","#c0392b","#888"],
+     "circle-stroke-color":"#fff","circle-stroke-width":1}}],
+   legend:[{label:"Baik (GOOD)",color:"#27ae60",kind:"pt"},{label:"Sedang (MEDIUM)",color:"#f4d03f",kind:"pt"},{label:"Buruk (BAD)",color:"#c0392b",kind:"pt"}],
+   title:p=>`IKAL ${p.lokasi} · ${p.ikal}`},
+  {id:"sampah", name:"Pantauan Sampah Laut 2020 (KLH)", meta:"Titik · 17 lokasi pantau", file:"data/sampah_laut.json", on:true,
+   layers:[{type:"circle", paint:{"circle-radius":7,"circle-color":"#6c3483","circle-stroke-color":"#fff","circle-stroke-width":1.5}}],
+   legend:[{label:"Lokasi pantau",color:"#6c3483",kind:"pt"}], title:p=>`Sampah laut · ${p.kota_kab}`}
+ ]},
+ {group:"08 · Pemanfaatan Ruang", items:[
+  {id:"wpp", name:"Perikanan Tangkap · WPP-RI 571", meta:"Poligon · status pemanfaatan per kelompok ikan", file:"data/wpp_571.json",
+   layers:[{type:"fill", paint:{"fill-color":"#5dade2","fill-opacity":0.12}},{type:"line",paint:{"line-color":"#1f618d","line-width":1.5}}],
+   legend:[{label:"WPP-RI 571",color:"#5dade2"}], title:p=>p.namobj},
+  {id:"kkp", name:"Zonasi Kawasan Konservasi Perairan", meta:"Poligon · 2.189 zona", file:"data/kkp_zonasi.json", on:true,
+   prep:f=>f.properties.grup=classify(KKP_GROUPS,f.properties.sznkkp),
+   layers:[{type:"fill", paint:{"fill-color":matchExpr(KKP_GROUPS,"grup"),"fill-opacity":0.45}},{type:"line",paint:{"line-color":matchExpr(KKP_GROUPS,"grup"),"line-width":0.7}}],
+   legend:KKP_GROUPS.map(([n,c])=>({label:n,color:c})), title:p=>`${p.sznkkp} · ${(p.namaobj||"").slice(0,80)}`}
+ ]}
+];
+
+// ---------- Map ----------
+const map = new maplibregl.Map({
+  container:"map", center:[118,-2.5], zoom:4.2, attributionControl:{compact:true},
+  style:{version:8, glyphs:"https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf", sources:{base:{type:"raster",tiles:BASEMAPS.light.tiles,tileSize:256,attribution:BASEMAPS.light.attr}},
+         layers:[{id:"base",type:"raster",source:"base"}]}
+});
+map.addControl(new maplibregl.NavigationControl(),"top-right");
+map.on("error", e=>{ if(!/fetch|tile|glyph/i.test(String(e.error&&e.error.message))) console.error("map error:", e.error&&e.error.message); });
+map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-right");
+
+const loaded = {}, ITEMS = {};
+const esc = s => String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function fetchGeo(item){
+  const r = await fetch(item.file); const j = await r.json();
+  let gj = j;
+  if (j.type === "Topology") { const k = Object.keys(j.objects)[0]; gj = topojson.feature(j, j.objects[k]); }
+  if (item.prep) gj.features.forEach(item.prep);
+  return gj;
+}
+function firstOverlayId(){ // keep below-layers under everything else
+  const ls = map.getStyle().layers.filter(l=>l.id!=="base" && !l.id.startsWith("bati"));
+  return ls.length ? ls[0].id : undefined;
+}
+async function enable(item, el){
+  if (!loaded[item.id]){
+    el.querySelector(".status").textContent = "memuat…";
+    const gj = await fetchGeo(item);
+    map.addSource(item.id,{type:"geojson",data:gj});
+    item.layers.forEach((L,i)=>{
+      const id = `${item.id}-${i}`;
+      map.addLayer({id, source:item.id, ...L}, item.below ? firstOverlayId() : undefined);
+      if (L.type!=="symbol") CLICKABLE.push(id);
+    });
+    loaded[item.id] = true;
+    el.querySelector(".status").textContent = "";
+  }
+  item.layers.forEach((L,i)=>map.setLayoutProperty(`${item.id}-${i}`,"visibility","visible"));
+}
+function disable(item){
+  if (!loaded[item.id]) return;
+  item.layers.forEach((L,i)=>map.setLayoutProperty(`${item.id}-${i}`,"visibility","none"));
+}
+const CLICKABLE = [];
+map.on("click", e=>{
+  const ids = CLICKABLE.filter(id=>map.getLayer(id) && map.getLayoutProperty(id,"visibility")!=="none");
+  const fs = map.queryRenderedFeatures(e.point,{layers:ids});
+  if (!fs.length) return;
+  showPopup(ITEMS[fs[0].layer.source], fs[0], e.lngLat);
+});
+map.on("mousemove", e=>{
+  const ids = CLICKABLE.filter(id=>map.getLayer(id) && !id.startsWith("iho") && !id.startsWith("bati"));
+  map.getCanvas().style.cursor = ids.length && map.queryRenderedFeatures(e.point,{layers:ids}).length ? "pointer" : "";
+});
+function showPopup(item, f, lngLat){
+  const p = f.properties;
+  const rows = Object.entries(p).filter(([k])=>!["grp","grup"].includes(k))
+    .map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+  new maplibregl.Popup({maxWidth:"340px"}).setLngLat(lngLat)
+    .setHTML(`<h3>${esc(item.title?item.title(p):item.name)}</h3><div style="font-size:11px;color:#5c677d;margin-bottom:4px">${esc(item.name)}</div><table>${rows}</table>`).addTo(map);
+}
+
+// ---------- Panel ----------
+const box = document.getElementById("layers");
+CATALOG.forEach(g=>{
+  const sec = document.createElement("div"); sec.className="group";
+  sec.innerHTML = `<h2>${g.group}</h2>`;
+  g.items.forEach(item=>{
+    ITEMS[item.id]=item;
+    const d = document.createElement("div"); d.className="layer";
+    const lg = (item.legend||[]).map(x=>`<div class="lg"><span class="sw ${x.kind||""}" style="background:${x.color}"></span>${esc(x.label)}</div>`).join("");
+    d.innerHTML = `<label><input type="checkbox" ${item.on?"checked":""}> ${esc(item.name)}<span class="status"></span></label>
+      <div class="meta">${esc(item.meta)}</div><div class="legend">${lg}</div>`;
+    const cb = d.querySelector("input");
+    cb.addEventListener("change", ()=>{ d.classList.toggle("on", cb.checked); cb.checked ? enable(item,d) : disable(item); });
+    item._el = d; sec.appendChild(d);
+  });
+  box.appendChild(sec);
+});
+
+const fitIndo = ()=> map.fitBounds([[94.5,-11.5],[141.5,6.5]],{padding: innerWidth>640 ? {left:345,top:20,right:20,bottom:20} : 10, duration:0});
+map.on("load", async ()=>{
+  fitIndo();
+  for (const g of CATALOG) for (const item of g.items) if (item.on){ item._el.classList.add("on"); await enable(item, item._el); }
+});
+
+document.querySelectorAll("#basemap button").forEach(b=>b.addEventListener("click",()=>{
+  document.querySelectorAll("#basemap button").forEach(x=>x.classList.remove("active")); b.classList.add("active");
+  const bm = BASEMAPS[b.dataset.b];
+  const before = map.getStyle().layers[1]?.id;
+  map.removeLayer("base"); map.removeSource("base");
+  map.addSource("base",{type:"raster",tiles:bm.tiles,tileSize:256,attribution:bm.attr});
+  map.addLayer({id:"base",type:"raster",source:"base"}, before);
+}));
+</script>
+</body>
+</html>
