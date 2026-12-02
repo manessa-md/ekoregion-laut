@@ -31,6 +31,13 @@
   .sw.line{height:3px}
   .sw.pt{width:10px;height:10px;border-radius:50%}
   #toggle{display:none}
+  .ecoctl{display:flex;flex-direction:column;gap:6px;font-size:12px;margin:2px 0 8px;padding:8px;background:#f6f8fb;border-radius:8px}
+  .ecoctl label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .ecoctl select{font-size:12px;padding:2px 4px;max-width:160px}
+  .ecoctl input[type=range]{width:140px}
+  .lgscroll{max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+  .lgscroll .lg{align-items:flex-start;line-height:1.3}
+  .lgscroll .sw{margin-top:2px}
   footer{padding:10px 16px 14px;font-size:11px;color:var(--muted);line-height:1.45}
   .maplibregl-popup-content{font-size:12.5px;max-width:320px;max-height:300px;overflow:auto}
   .maplibregl-popup-content h3{font-size:13px;margin:0 0 6px}
@@ -50,7 +57,7 @@
 <aside id="panel">
   <header>
     <h1>Atlas Data Ekoregion Laut Indonesia</h1>
-    <div class="sub">Analisis Fungsi dan Kondisi Unit Ekoregion Laut · Inventaris data vektor (shapefile)</div>
+    <div class="sub">Analisis Fungsi dan Kondisi Unit Ekoregion Laut · Hasil ekoregion & inventaris data pendukung</div>
     <div id="basemap">
       <button data-b="light" class="active">Terang</button>
       <button data-b="ocean">Ocean</button>
@@ -98,8 +105,41 @@ const matchExpr = (groups, prop, fallback="#888") => {
 };
 const DEPTHS = [[0,"#e3f2fd"],[200,"#bbdefb"],[1000,"#90caf9"],[2000,"#64b5f6"],[3000,"#42a5f5"],[4000,"#1e88e5"],[5000,"#1565c0"],[6000,"#0d47a1"],[7000,"#0a3570"],[8000,"#072650"],[9000,"#041836"]];
 
+
+// ---------- Ekoregion (hasil pengolahan) ----------
+const ECO_MODES = {
+  kelas: {label:"Kelas ekoregion", expr:["get","warna"]},
+  zona:  {label:"Zona kedalaman", prop:"zona", cats:[["Shelf","#a6dba0"],["Plateau","#fdd49e"],["Bathyal","#6baed6"],["Abyssal","#2171b5"],["Hadal","#08306b"]]},
+  trofik:{label:"Status trofik", prop:"trofik", cats:[["Oligotrophic","#9ecae1"],["Mesotrophic","#74c476"],["Eutrophic","#006d2c"]]},
+  arus:  {label:"Kelas arus", prop:"arus", cats:[["Low-current","#c6dbef"],["High-current","#e6550d"]]}
+};
+let ecoMode = "kelas", ecoOpacity = 0.75;
+const ecoColor = () => { const m = ECO_MODES[ecoMode]; return m.expr || ["match",["get",m.prop],...m.cats.flat(),"#ccc"]; };
+const ecoItem = (id, name, meta, file, on) => ({id, name, meta, file, on, eco:true,
+  prep:f=>{ const p=f.properties; p.zona=(p.morfologi||"").split(" ")[0]; },
+  layers:[{type:"fill", paint:{"fill-color":["get","warna"],"fill-opacity":0.75}},
+          {type:"line", paint:{"line-color":"#ffffff","line-width":0.3,"line-opacity":0.6}}],
+  legend:[], title:p=>`${p.eid} — ${p.nama}`});
+function ecoLegendHTML(item){
+  const m = ECO_MODES[ecoMode];
+  if (m.cats) return m.cats.map(([n,c])=>`<div class="lg"><span class="sw" style="background:${c}"></span>${esc(n)}</div>`).join("");
+  const cls = item._classes || [];
+  return `<div class="lgscroll">${cls.map(c=>`<div class="lg"><span class="sw" style="background:${c.warna}"></span><b>${c.eid}</b>&nbsp;${esc(c.nama)}</div>`).join("") || "<i>dimuat saat dinyalakan</i>"}</div>`;
+}
+function refreshEco(){
+  Object.values(ITEMS).filter(i=>i.eco).forEach(i=>{
+    if (loaded[i.id]) { map.setPaintProperty(`${i.id}-0`,"fill-color",ecoColor()); map.setPaintProperty(`${i.id}-0`,"fill-opacity",ecoOpacity); }
+    i._el.querySelector(".legend").innerHTML = ecoLegendHTML(i);
+  });
+}
+
 // ---------- Layer catalogue ----------
 const CATALOG = [
+ {group:"09 · Hasil Pengolahan · Ekoregion Laut", eco:true, items:[
+  ecoItem("eco250","Ekoregion Laut — sieve 250 km²","75 kelas · grid 250 m · masker darat FABDEM","data/ekoregion_250.topojson",true),
+  ecoItem("eco100","Ekoregion Laut — sieve 100 km²","77 kelas · grid 250 m · masker darat FABDEM","data/ekoregion_100.topojson",false),
+  ecoItem("ecoall","Ekoregion Laut — asli (tanpa sieve)","83 kelas · grid 250 m · masker darat FABDEM","data/ekoregion_all.topojson",false)
+ ]},
  {group:"01 · Batas Wilayah", items:[
   {id:"iho", name:"Nama Laut IHO (Marine Regions)", meta:"Poligon · batas & nama perairan IHO (dipotong ke kawasan Indonesia)", file:"data/iho.topojson", on:true,
    layers:[{type:"fill", paint:{"fill-color":"#000","fill-opacity":0.001}},{type:"line", paint:{"line-color":"#34495e","line-width":1.1,"line-dasharray":[4,3]}},
@@ -112,7 +152,7 @@ const CATALOG = [
    legend:BATAS_GROUPS.map(([n,c])=>({label:n,color:c,kind:"line"})), title:p=>p.kategori}
  ]},
  {group:"04 · Geomorfologi & Batimetri", items:[
-  {id:"bati", name:"Batimetri Indonesia (BIG)", meta:"Poligon kontur kedalaman · 12 kelas", file:"data/batimetri.json", on:true, below:true,
+  {id:"bati", name:"Batimetri Indonesia (BIG)", meta:"Poligon kontur kedalaman · 12 kelas", file:"data/batimetri.json", below:true,
    layers:[{type:"fill", paint:{"fill-color":["interpolate",["linear"],["get","depth"],...DEPTHS.flat()],"fill-opacity":0.55}}],
    legend:DEPTHS.filter((d,i)=>i%2==0).map(([d,c])=>({label:`≥ ${d.toLocaleString("id")} m`,color:c})), title:p=>`Kedalaman ≥ ${p.depth} m`}
  ]},
@@ -173,6 +213,10 @@ async function fetchGeo(item){
   if (item.prep) gj.features.forEach(item.prep);
   return gj;
 }
+function firstNonEcoOverlayId(){
+  const ls = map.getStyle().layers.filter(l=>l.id!=="base" && !l.id.startsWith("bati") && !l.id.startsWith("eco"));
+  return ls.length ? ls[0].id : undefined;
+}
 function firstOverlayId(){ // keep below-layers under everything else
   const ls = map.getStyle().layers.filter(l=>l.id!=="base" && !l.id.startsWith("bati"));
   return ls.length ? ls[0].id : undefined;
@@ -181,13 +225,16 @@ async function enable(item, el){
   if (!loaded[item.id]){
     el.querySelector(".status").textContent = "memuat…";
     const gj = await fetchGeo(item);
+    if (item.eco) { const seen={}; gj.features.forEach(f=>{const p=f.properties; seen[p.eid]={eid:p.eid,nama:p.nama,warna:p.warna};});
+      item._classes = Object.values(seen).sort((a,b)=>a.eid-b.eid); }
     map.addSource(item.id,{type:"geojson",data:gj});
     item.layers.forEach((L,i)=>{
       const id = `${item.id}-${i}`;
-      map.addLayer({id, source:item.id, ...L}, item.below ? firstOverlayId() : undefined);
+      map.addLayer({id, source:item.id, ...L}, item.below ? firstOverlayId() : item.eco ? firstNonEcoOverlayId() : undefined);
       if (L.type!=="symbol") CLICKABLE.push(id);
     });
     loaded[item.id] = true;
+    if (item.eco) refreshEco();
     el.querySelector(".status").textContent = "";
   }
   item.layers.forEach((L,i)=>map.setLayoutProperty(`${item.id}-${i}`,"visibility","visible"));
@@ -201,7 +248,8 @@ map.on("click", e=>{
   const ids = CLICKABLE.filter(id=>map.getLayer(id) && map.getLayoutProperty(id,"visibility")!=="none");
   const fs = map.queryRenderedFeatures(e.point,{layers:ids});
   if (!fs.length) return;
-  showPopup(ITEMS[fs[0].layer.source], fs[0], e.lngLat);
+  const f = fs.find(x=>!/^(iho|bati)/.test(x.layer.id)) || fs[0];
+  showPopup(ITEMS[f.layer.source], f, e.lngLat);
 });
 map.on("mousemove", e=>{
   const ids = CLICKABLE.filter(id=>map.getLayer(id) && !id.startsWith("iho") && !id.startsWith("bati"));
@@ -209,7 +257,7 @@ map.on("mousemove", e=>{
 });
 function showPopup(item, f, lngLat){
   const p = f.properties;
-  const rows = Object.entries(p).filter(([k])=>!["grp","grup"].includes(k))
+  const rows = Object.entries(p).filter(([k])=>!["grp","grup","warna","zona"].includes(k))
     .map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
   new maplibregl.Popup({maxWidth:"340px"}).setLngLat(lngLat)
     .setHTML(`<h3>${esc(item.title?item.title(p):item.name)}</h3><div style="font-size:11px;color:#5c677d;margin-bottom:4px">${esc(item.name)}</div><table>${rows}</table>`).addTo(map);
@@ -219,7 +267,9 @@ function showPopup(item, f, lngLat){
 const box = document.getElementById("layers");
 CATALOG.forEach(g=>{
   const sec = document.createElement("div"); sec.className="group";
-  sec.innerHTML = `<h2>${g.group}</h2>`;
+  sec.innerHTML = `<h2>${g.group}</h2>` + (g.eco ? `<div class="ecoctl">
+      <label>Warnai berdasarkan <select id="ecomode">${Object.entries(ECO_MODES).map(([k,m])=>`<option value="${k}">${m.label}</option>`).join("")}</select></label>
+      <label>Transparansi <input id="ecoop" type="range" min="0" max="1" step="0.05" value="${ecoOpacity}"></label></div>` : "");
   g.items.forEach(item=>{
     ITEMS[item.id]=item;
     const d = document.createElement("div"); d.className="layer";
@@ -229,11 +279,14 @@ CATALOG.forEach(g=>{
     const cb = d.querySelector("input");
     cb.addEventListener("change", ()=>{ d.classList.toggle("on", cb.checked); cb.checked ? enable(item,d) : disable(item); });
     item._el = d; sec.appendChild(d);
+    if (item.eco) d.querySelector(".legend").innerHTML = ecoLegendHTML(item);
   });
   box.appendChild(sec);
 });
 
 const fitIndo = ()=> map.fitBounds([[94.5,-11.5],[141.5,6.5]],{padding: innerWidth>640 ? {left:345,top:20,right:20,bottom:20} : 10, duration:0});
+document.getElementById("ecomode").addEventListener("change", e=>{ ecoMode=e.target.value; refreshEco(); });
+document.getElementById("ecoop").addEventListener("input", e=>{ ecoOpacity=+e.target.value; refreshEco(); });
 map.on("load", async ()=>{
   fitIndo();
   for (const g of CATALOG) for (const item of g.items) if (item.on){ item._el.classList.add("on"); await enable(item, item._el); }
