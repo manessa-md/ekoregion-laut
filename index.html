@@ -38,8 +38,18 @@
   .lgscroll{max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 6px}
   .lgscroll .lg{align-items:flex-start;line-height:1.3}
   .lgscroll .sw{margin-top:2px}
+  .unitctl{display:flex;flex-direction:column;gap:6px;font-size:12px;margin:2px 0 8px;padding:8px;background:#eef6f9;border-radius:8px}
+  .unitctl label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .unitctl select{font-size:12px;padding:2px 4px;max-width:170px}
+  .unitctl input[type=range]{width:140px}
+  .unitctl input[type=search]{font-size:12px;padding:3px 6px;width:100%;border:1px solid var(--line);border-radius:6px}
+  .unitsum{font-size:11.5px;color:var(--muted);line-height:1.45;margin:0 0 6px}
+  .lg .n{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;padding-left:8px}
+  .pu td{font-size:12px}
+  .pu .sec td{padding-top:6px;font-weight:600;color:var(--ink)!important;border-bottom:1px solid var(--line)}
+  .badge{display:inline-block;padding:0 6px;border-radius:9px;color:#fff;font-size:11px;line-height:17px}
   footer{padding:10px 16px 14px;font-size:11px;color:var(--muted);line-height:1.45}
-  .maplibregl-popup-content{font-size:12.5px;max-width:320px;max-height:300px;overflow:auto}
+  .maplibregl-popup-content{font-size:12.5px;max-width:360px;max-height:380px;overflow:auto}
   .maplibregl-popup-content h3{font-size:13px;margin:0 0 6px}
   .maplibregl-popup-content table{border-collapse:collapse}
   .maplibregl-popup-content td{padding:2px 6px 2px 0;vertical-align:top}
@@ -57,7 +67,7 @@
 <aside id="panel">
   <header>
     <h1>Atlas Data Ekoregion Laut Indonesia</h1>
-    <div class="sub">Analisis Fungsi dan Kondisi Unit Ekoregion Laut · Hasil ekoregion & inventaris data pendukung</div>
+    <div class="sub">Analisis Fungsi dan Kondisi Unit Ekoregion Laut · 147 unit ekoregion, hasil pengolahan & inventaris data pendukung</div>
     <div id="basemap">
       <button data-b="light" class="active">Terang</button>
       <button data-b="ocean">Ocean</button>
@@ -133,10 +143,69 @@ function refreshEco(){
   });
 }
 
+// ---------- Hasil analisis: unit ekoregion laut (147 unit) ----------
+const UNIT_MODES = {
+  arahan:     {label:"Arahan indikatif", prop:"arahan", cats:[["Perlindungan","#3a7d44"],["Pemulihan","#c0392b"],["Pengendalian tekanan","#e67e22"],["Pemanfaatan berkelanjutan","#a6bddb"]]},
+  zona:       {label:"Zona kedalaman", prop:"zona", cats:[["Paparan","#cfe8f3"],["Plato","#9fd0e6"],["Batial","#4a9cc9"],["Abisal","#1f5f99"],["Hadal","#0b2f5c"]]},
+  klaster:    {label:"Regim oseanografi dominan", prop:"klaster", cats:[["K0 Oseanik produktivitas rendah","#9ecae1"],["K1 Koridor arus kuat (ARLINDO)","#08519c"],["K2 Upwelling musiman","#6a51a3"],["K3 Pesisir eutrofik","#d95f02"],["K4 Pesisir","#e7298a"],["K5 Paparan dipengaruhi limpasan","#fdd49e"]]},
+  nilai:      {label:"Nilai ekologis", prop:"nilai_ekologis", cats:[["Tinggi","#31a354"],["Sedang","#a1d99b"],["Rendah","#edf8e9"]]},
+  tekanan:    {label:"Tekanan", prop:"tekanan", cats:[["Tinggi","#e34a33"],["Sedang","#fdbb84"],["Rendah","#fef0d9"]]},
+  sensitivitas:{label:"Sensitivitas", prop:"sensitivitas", cats:[["Tinggi","#8c510a"],["Sedang","#d8b365"],["Rendah","#f6e8c3"]]},
+  kerentanan: {label:"Kerentanan", prop:"kerentanan", cats:[["Tinggi","#b03a2e"],["Sedang","#e7a55a"],["Rendah","#f2e8c9"]]},
+  kerangka:   {label:"Kerangka biogeografi", prop:"kerangka", cats:[["Paparan Sunda","#f6c85f"],["Wallacea","#9d7cb4"],["Sahul-Papua","#0b84a5"]]}
+};
+let unitMode = "arahan", unitOpacity = 0.8;
+const unitColor = () => { const m = UNIT_MODES[unitMode]; return ["match",["get",m.prop],...m.cats.flat(),"#ccc"]; };
+const fmtN = (x,d=0) => x==null||x===""||Number.isNaN(+x) ? "–" : (+x).toLocaleString("id-ID",{minimumFractionDigits:d,maximumFractionDigits:d});
+function unitLegendHTML(item){
+  const m = UNIT_MODES[unitMode], st = item._stats;
+  return m.cats.map(([n,c])=>{
+    const k = st && st[m.prop] && st[m.prop][n];
+    const cnt = k ? `<span class="n">${k.n} unit · ${fmtN(k.a/1e3)} rb km²</span>` : (st ? `<span class="n">0</span>` : "");
+    return `<div class="lg"><span class="sw" style="background:${c}"></span>${esc(n)}${cnt}</div>`;
+  }).join("");
+}
+function refreshUnit(){
+  const it = ITEMS.unit; if (!it) return;
+  if (loaded.unit){ map.setPaintProperty("unit-0","fill-color",unitColor()); map.setPaintProperty("unit-0","fill-opacity",unitOpacity); }
+  it._el.querySelector(".legend").innerHTML = unitLegendHTML(it);
+}
+const BADGE = {Tinggi:"#b03a2e",Sedang:"#e7a55a",Rendah:"#7f8c8d",Perlindungan:"#3a7d44",Pemulihan:"#c0392b","Pengendalian tekanan":"#e67e22","Pemanfaatan berkelanjutan":"#5b7fa6"};
+const bd = v => `<span class="badge" style="background:${BADGE[v]||"#888"}">${esc(v)}</span>`;
+function unitPopup(p){
+  const r = (k,v)=>`<tr><td>${k}</td><td>${v}</td></tr>`, sec = t=>`<tr class="sec"><td colspan="2">${t}</td></tr>`;
+  return `<h3>${esc(p.unit)} — ${esc(p.nama)}</h3><table class="pu">`+
+    r("Wilayah perairan",esc(p.wilayah))+r("Kerangka",esc(p.kerangka))+r("Zona kedalaman",esc(p.zona))+
+    r("Luas",fmtN(p.luas_km2)+" km²")+r("Kedalaman dominan",esc(p.kedalaman_dominan||"–"))+
+    sec("Oseanografi")+r("Regim dominan",esc(p.klaster))+r("Klorofil-a",fmtN(p.klorofil_mg_m3,2)+" mg/m³")+
+    r("SPL",fmtN(p.spl_c,2)+" °C")+r("Salinitas",fmtN(p.salinitas_psu,2)+" PSU")+r("Arus permukaan",fmtN(p.arus_m_s,2)+" m/s")+
+    sec("Ekosistem & pemanfaatan")+r("Terumbu karang",fmtN(p.terumbu_ha)+" ha")+r("Padang lamun",fmtN(p.lamun_ha)+" ha")+
+    r("Kawasan konservasi",fmtN(p.kawasan_konservasi_ha)+" ha")+r("ALKI",fmtN(p.alki_km)+" km")+
+    r("IKAL",p.ikal_titik>0 ? `${fmtN(p.ikal_rerata,1)} (${p.ikal_titik} titik)` : "tidak ada titik")+
+    sec("Penilaian")+r("Nilai ekologis",`${bd(p.nilai_ekologis)} skor ${p.nilai_skor}`)+r("Tekanan",`${bd(p.tekanan)} skor ${p.tekanan_skor}`)+
+    r("Sensitivitas",bd(p.sensitivitas))+r("Kerentanan",bd(p.kerentanan))+r("Arahan indikatif",bd(p.arahan))+`</table>`;
+}
+const WIL_LABELS = {S01:[99.5,3.6],S02:[108.3,5.3],S03:[107.0,0.5],S04:[112.0,-5.0],S05:[95.0,-3.5],S06:[110.0,-10.5],W07:[118.0,-1.5],W08:[122.5,3.5],W09:[121.5,-0.25],W10:[126.3,1.5],W11:[129.0,0.2],W12:[129.5,-2.6],W13:[127.0,-5.8],W14:[119.5,-6.6],W15:[122.0,-9.8],W16:[118.5,-11.6],P17:[127.5,-10.6],P18:[136.0,-8.0],P19:[135.8,-2.2],P20:[134.0,2.0]};
+
 // ---------- Layer catalogue ----------
 const CATALOG = [
+ {group:"Hasil Analisis · Unit Ekoregion Laut (147 unit)", unit:true, items:[
+  {id:"unit", name:"Unit Ekoregion Laut — 147 unit", meta:"20 wilayah perairan × 5 zona kedalaman · satu poligon per unit · luas minimum 1.000 km²",
+   file:"data/unit_ekoregion_147.topojson", on:true, unit:true,
+   layers:[{type:"fill", paint:{"fill-color":"#ccc","fill-opacity":0.8}},
+           {type:"line", paint:{"line-color":"#ffffff","line-width":["interpolate",["linear"],["zoom"],4,0.5,8,1.4],"line-opacity":0.9}}],
+   legend:[], title:p=>`${p.unit} — ${p.nama}`, popup:unitPopup},
+  {id:"unitlbl", name:"Label kode unit", meta:"Kode unit (wilayah-zona-klaster) · tampil mulai zoom 5,5", on:true, labels:true, legend:[]},
+  {id:"wil", name:"Wilayah perairan (20)", meta:"Batas wilayah analisis · Paparan Sunda (S), Wallacea (W), Sahul-Papua (P)", file:"data/wilayah_perairan.topojson", on:true,
+   layers:[{type:"fill", paint:{"fill-color":"#000","fill-opacity":0.001}},{type:"line", paint:{"line-color":"#1b2631","line-width":1.4}}],
+   legend:[{label:"Batas wilayah perairan",color:"#1b2631",kind:"line"}], title:p=>`${p.kode} ${p.nama}`},
+  {id:"regim", name:"Regim oseanografi (6 klaster) di dalam unit", meta:"Klaster klorofil-a dan arus permukaan · bahan Bab III–IV laporan", file:"data/unit_regim.topojson",
+   layers:[{type:"fill", paint:{"fill-color":["match",["get","klaster"],"K0","#9ecae1","K1","#08519c","K2","#6a51a3","K3","#d95f02","K4","#e7298a","K5","#fdd49e","#ccc"],"fill-opacity":0.75}}],
+   legend:[["K0 Oseanik produktivitas rendah","#9ecae1"],["K1 Koridor arus kuat (ARLINDO)","#08519c"],["K2 Upwelling musiman","#6a51a3"],["K3 Pesisir eutrofik","#d95f02"],["K4 Pesisir","#e7298a"],["K5 Paparan dipengaruhi limpasan","#fdd49e"]].map(([label,color])=>({label,color})),
+   title:p=>p.regim}
+ ]},
  {group:"09 · Hasil Pengolahan · Ekoregion Laut", eco:true, items:[
-  ecoItem("eco250","Ekoregion Laut — sieve 250 km²","75 kelas · grid 250 m · masker darat FABDEM","data/ekoregion_250.topojson",true),
+  ecoItem("eco250","Ekoregion Laut — sieve 250 km²","75 kelas · grid 250 m · masker darat FABDEM","data/ekoregion_250.topojson",false),
   ecoItem("eco100","Ekoregion Laut — sieve 100 km²","77 kelas · grid 250 m · masker darat FABDEM","data/ekoregion_100.topojson",false),
   ecoItem("ecoall","Ekoregion Laut — asli (tanpa sieve)","83 kelas · grid 250 m · masker darat FABDEM","data/ekoregion_all.topojson",false)
  ]},
@@ -213,20 +282,51 @@ async function fetchGeo(item){
   if (item.prep) gj.features.forEach(item.prep);
   return gj;
 }
+const UNDER = id => id.startsWith("eco") || id.startsWith("unit-") || id.startsWith("regim");
 function firstNonEcoOverlayId(){
-  const ls = map.getStyle().layers.filter(l=>l.id!=="base" && !l.id.startsWith("bati") && !l.id.startsWith("eco"));
+  const ls = map.getStyle().layers.filter(l=>l.id!=="base" && !l.id.startsWith("bati") && !UNDER(l.id));
   return ls.length ? ls[0].id : undefined;
 }
 function firstOverlayId(){ // keep below-layers under everything else
   const ls = map.getStyle().layers.filter(l=>l.id!=="base" && !l.id.startsWith("bati"));
   return ls.length ? ls[0].id : undefined;
 }
+function addUnitLabels(item){
+  const u = ITEMS.unit; if (!u._gj) return false;
+  const pts = {type:"FeatureCollection", features:u._gj.features.map(f=>({type:"Feature",properties:{unit:f.properties.unit},geometry:{type:"Point",coordinates:[f.properties.lx,f.properties.ly]}}))};
+  map.addSource("unitlbl",{type:"geojson",data:pts});
+  map.addLayer({id:"unitlbl-0",type:"symbol",source:"unitlbl",minzoom:5.5,
+    layout:{"text-field":["get","unit"],"text-font":["Open Sans Semibold"],"text-size":["interpolate",["linear"],["zoom"],5.5,9.5,9,13],"text-allow-overlap":false},
+    paint:{"text-color":"#14213d","text-halo-color":"#fff","text-halo-width":1.3}});
+  const wl = {type:"FeatureCollection", features:Object.entries(WIL_LABELS).map(([k,c])=>({type:"Feature",properties:{k},geometry:{type:"Point",coordinates:c}}))};
+  map.addSource("willbl",{type:"geojson",data:wl});
+  map.addLayer({id:"unitlbl-1",type:"symbol",source:"willbl",maxzoom:6.5,
+    layout:{"text-field":["get","k"],"text-font":["Open Sans Semibold"],"text-size":12.5,"text-allow-overlap":true},
+    paint:{"text-color":"#111","text-halo-color":"rgba(255,255,255,.9)","text-halo-width":2}});
+  item.layers=[{type:"symbol"},{type:"symbol"}]; return true;
+}
+function unitStats(gj){
+  const st = {};
+  for (const m of Object.values(UNIT_MODES)){ st[m.prop]={}; }
+  gj.features.forEach(f=>{ const p=f.properties;
+    for (const m of Object.values(UNIT_MODES)){ const v=p[m.prop]; const o=st[m.prop][v]||(st[m.prop][v]={n:0,a:0}); o.n++; o.a+=p.luas_km2; } });
+  return st;
+}
+function bboxOf(geom){
+  let x0=180,y0=90,x1=-180,y1=-90; const walk=c=>{ if (typeof c[0]==="number"){ x0=Math.min(x0,c[0]);x1=Math.max(x1,c[0]);y0=Math.min(y0,c[1]);y1=Math.max(y1,c[1]); } else c.forEach(walk); };
+  walk(geom.coordinates); return [[x0,y0],[x1,y1]];
+}
 async function enable(item, el){
+  if (item.labels){
+    if (!loaded[item.id]){ if (!loaded.unit) return; addUnitLabels(item); loaded[item.id]=true; }
+    item.layers.forEach((L,i)=>map.setLayoutProperty(`${item.id}-${i}`,"visibility","visible")); return;
+  }
   if (!loaded[item.id]){
     el.querySelector(".status").textContent = "memuat…";
     const gj = await fetchGeo(item);
     if (item.eco) { const seen={}; gj.features.forEach(f=>{const p=f.properties; seen[p.eid]={eid:p.eid,nama:p.nama,warna:p.warna};});
       item._classes = Object.values(seen).sort((a,b)=>a.eid-b.eid); }
+    if (item.unit){ item._gj = gj; item._stats = unitStats(gj); fillUnitSearch(gj); }
     map.addSource(item.id,{type:"geojson",data:gj});
     item.layers.forEach((L,i)=>{
       const id = `${item.id}-${i}`;
@@ -235,12 +335,16 @@ async function enable(item, el){
     });
     loaded[item.id] = true;
     if (item.eco) refreshEco();
+    if (item.unit){ refreshUnit(); const lb=ITEMS.unitlbl; if (lb && lb._el.querySelector("input").checked) await enable(lb, lb._el); }
     el.querySelector(".status").textContent = "";
   }
   item.layers.forEach((L,i)=>map.setLayoutProperty(`${item.id}-${i}`,"visibility","visible"));
+  if (item.unit && loaded.unitlbl && ITEMS.unitlbl._el.querySelector("input").checked)
+    ITEMS.unitlbl.layers.forEach((L,i)=>map.setLayoutProperty(`unitlbl-${i}`,"visibility","visible"));
 }
 function disable(item){
   if (!loaded[item.id]) return;
+  if (item.unit && loaded.unitlbl) ITEMS.unitlbl.layers.forEach((L,i)=>map.setLayoutProperty(`unitlbl-${i}`,"visibility","none"));
   item.layers.forEach((L,i)=>map.setLayoutProperty(`${item.id}-${i}`,"visibility","none"));
 }
 const CLICKABLE = [];
@@ -248,15 +352,16 @@ map.on("click", e=>{
   const ids = CLICKABLE.filter(id=>map.getLayer(id) && map.getLayoutProperty(id,"visibility")!=="none");
   const fs = map.queryRenderedFeatures(e.point,{layers:ids});
   if (!fs.length) return;
-  const f = fs.find(x=>!/^(iho|bati)/.test(x.layer.id)) || fs[0];
+  const f = fs.find(x=>!/^(iho|bati|wil)/.test(x.layer.id)) || fs[0];
   showPopup(ITEMS[f.layer.source], f, e.lngLat);
 });
 map.on("mousemove", e=>{
-  const ids = CLICKABLE.filter(id=>map.getLayer(id) && !id.startsWith("iho") && !id.startsWith("bati"));
+  const ids = CLICKABLE.filter(id=>map.getLayer(id) && !/^(iho|bati|wil)/.test(id) && map.getLayoutProperty(id,"visibility")!=="none");
   map.getCanvas().style.cursor = ids.length && map.queryRenderedFeatures(e.point,{layers:ids}).length ? "pointer" : "";
 });
 function showPopup(item, f, lngLat){
   const p = f.properties;
+  if (item.popup){ new maplibregl.Popup({maxWidth:"360px"}).setLngLat(lngLat).setHTML(item.popup(p)).addTo(map); return; }
   const rows = Object.entries(p).filter(([k])=>!["grp","grup","warna","zona"].includes(k))
     .map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
   new maplibregl.Popup({maxWidth:"340px"}).setLngLat(lngLat)
@@ -267,7 +372,12 @@ function showPopup(item, f, lngLat){
 const box = document.getElementById("layers");
 CATALOG.forEach(g=>{
   const sec = document.createElement("div"); sec.className="group";
-  sec.innerHTML = `<h2>${g.group}</h2>` + (g.eco ? `<div class="ecoctl">
+  sec.innerHTML = `<h2>${g.group}</h2>` + (g.unit ? `<div class="unitsum">Hasil spasial Laporan Analisis Fungsi dan Kondisi Unit Ekoregion Laut:
+      147 unit poligon tunggal seluas 6,01 juta km², dengan skor nilai ekologis, tekanan, sensitivitas, kerentanan, dan arahan indikatif per unit.</div>
+      <div class="unitctl">
+      <label>Warnai berdasarkan <select id="unitmode">${Object.entries(UNIT_MODES).map(([k,m])=>`<option value="${k}">${m.label}</option>`).join("")}</select></label>
+      <label>Transparansi <input id="unitop" type="range" min="0" max="1" step="0.05" value="${unitOpacity}"></label>
+      <input id="unitq" type="search" list="unitlist" placeholder="Cari kode atau nama unit, mis. W13-PP-K2a"><datalist id="unitlist"></datalist></div>` : "") + (g.eco ? `<div class="ecoctl">
       <label>Warnai berdasarkan <select id="ecomode">${Object.entries(ECO_MODES).map(([k,m])=>`<option value="${k}">${m.label}</option>`).join("")}</select></label>
       <label>Transparansi <input id="ecoop" type="range" min="0" max="1" step="0.05" value="${ecoOpacity}"></label></div>` : "");
   g.items.forEach(item=>{
@@ -280,12 +390,26 @@ CATALOG.forEach(g=>{
     cb.addEventListener("change", ()=>{ d.classList.toggle("on", cb.checked); cb.checked ? enable(item,d) : disable(item); });
     item._el = d; sec.appendChild(d);
     if (item.eco) d.querySelector(".legend").innerHTML = ecoLegendHTML(item);
+    if (item.unit) d.querySelector(".legend").innerHTML = unitLegendHTML(item);
   });
   box.appendChild(sec);
 });
 
 const fitIndo = ()=> map.fitBounds([[94.5,-11.5],[141.5,6.5]],{padding: innerWidth>640 ? {left:345,top:20,right:20,bottom:20} : 10, duration:0});
 document.getElementById("ecomode").addEventListener("change", e=>{ ecoMode=e.target.value; refreshEco(); });
+document.getElementById("unitmode").addEventListener("change", e=>{ unitMode=e.target.value; refreshUnit(); });
+document.getElementById("unitop").addEventListener("input", e=>{ unitOpacity=+e.target.value; refreshUnit(); });
+function fillUnitSearch(gj){
+  document.getElementById("unitlist").innerHTML = gj.features.map(f=>`<option value="${esc(f.properties.unit)} — ${esc(f.properties.nama)}">`).join("");
+}
+document.getElementById("unitq").addEventListener("change", e=>{
+  const u = ITEMS.unit; if (!u._gj) return;
+  const q = e.target.value.split(" — ")[0].trim().toUpperCase(); if (!q) return;
+  const f = u._gj.features.find(x=>x.properties.unit.toUpperCase()===q) || u._gj.features.find(x=>(x.properties.unit+" "+x.properties.nama).toUpperCase().includes(q));
+  if (!f) return;
+  map.fitBounds(bboxOf(f.geometry),{padding: innerWidth>640 ? {left:360,top:40,right:40,bottom:40} : 20, maxZoom:8});
+  map.once("moveend",()=>showPopup(u, f, [f.properties.lx,f.properties.ly]));
+});
 document.getElementById("ecoop").addEventListener("input", e=>{ ecoOpacity=+e.target.value; refreshEco(); });
 map.on("load", async ()=>{
   fitIndo();
